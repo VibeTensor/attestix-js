@@ -5,6 +5,23 @@ All notable changes to the `attestix` npm package are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Verify `mldsa65-jcs-2026` (ML-DSA-65) and `hybrid-ed25519-mldsa65-jcs-2026`
+  credential proofs per attestix spec/verify/v1.1, with strict proof decoding
+  and the `mldsa65PublicKey` option for hybrid proofs.
+- `isRevoked` option and `revocationChecked` result: the embedded unsigned
+  revoked flag can no longer be the only revocation signal a caller sees.
+- Enforce `issuanceDate`/`validFrom` (new `validity_started` check) and
+  `validUntil`; reject conflicting `expirationDate` and `validUntil`.
+- Reject credentials and presentations whose signed strings or keys are not
+  NFC-normalized, so verified bytes match what consumers read.
+- Vendor the v1.1 conformance vectors and run them with the v1 suite.
+- Add `@noble/post-quantum` 0.7.1; bump `@noble/curves` to 2.4.0 so both share
+  one copy.
+
 ## [0.4.2] - 2026-10-12
 
 Includes the verification fixes merged after 0.4.1. Historical entries below

@@ -49,3 +49,31 @@ export function base64urlDecode(input: string): Uint8Array {
 	}
 	return out;
 }
+
+const URLSAFE_BODY = /^[A-Za-z0-9_-]*$/;
+
+/**
+ * Strict url-safe base64 decode of exactly `byteLength` bytes, used by the
+ * post-quantum suites. Unlike {@link base64urlDecode} it rejects whitespace,
+ * the standard `+/` alphabet, wrong lengths, missing or extra `=` padding and
+ * non-zero trailing bits, so every signature has exactly one accepted string.
+ * Returns null instead of throwing.
+ */
+export function base64urlDecodeStrict(
+	input: string,
+	byteLength: number,
+	padded: boolean,
+): Uint8Array | null {
+	const chars = Math.ceil((byteLength * 8) / 6);
+	const pad = padded ? (4 - (chars % 4)) % 4 : 0;
+	if (input.length !== chars + pad) return null;
+	const body = input.slice(0, chars);
+	if (!URLSAFE_BODY.test(body) || input.slice(chars) !== '='.repeat(pad)) {
+		return null;
+	}
+	const slack = chars * 6 - byteLength * 8;
+	if (slack > 0 && (DECODE[body.charCodeAt(chars - 1)] & ((1 << slack) - 1)) !== 0) {
+		return null;
+	}
+	return base64urlDecode(body);
+}

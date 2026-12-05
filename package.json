@@ -63,7 +63,8 @@
 		"node": ">=20.19.0"
 	},
 	"dependencies": {
-		"@noble/curves": "2.2.0"
+		"@noble/curves": "2.4.0",
+		"@noble/post-quantum": "0.7.1"
 	},
 	"overrides": {
 		"esbuild": ">=0.28.1",

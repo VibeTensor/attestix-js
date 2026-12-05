@@ -15,7 +15,7 @@ export {
 	type JsonValue,
 } from './jcs.js';
 
-export { base64urlDecode } from './base64url.js';
+export { base64urlDecode, base64urlDecodeStrict } from './base64url.js';
 
 export {
 	publicKeyToDidKey,
@@ -29,8 +29,18 @@ export {
 export { verifyEd25519 } from './ed25519.js';
 
 export {
+	verifyMlDsa65,
+	mldsa65DidKeyToPublicKey,
+	MLDSA65_MULTICODEC_PREFIX,
+	MLDSA65_PUBLIC_KEY_BYTES,
+	MLDSA65_SIGNATURE_BYTES,
+} from './mldsa.js';
+
+export {
 	verifyCredential,
 	verifyPresentation,
+	SUITE_MLDSA65,
+	SUITE_HYBRID,
 	type CredentialChecks,
 	type VerifyCredentialResult,
 	type VerifyCredentialOptions,

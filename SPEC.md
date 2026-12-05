@@ -60,11 +60,46 @@ alphabets; Attestix VC wire proofs use padded base64url.
 structure, signature, expiry, and embedded status. Structure requires a type
 array containing VerifiableCredential; this is not complete schema validation.
 
-Absent expirationDate passes expiry. A present malformed date fails it. A valid
-expiry requires `now < expiry`, with `now` in milliseconds since epoch;
-non-finite `now` fails when checking a present expiry. `checkExpiry: false`
-intentionally disables this check. A local revoked boolean fails status; absent
-status does not establish current revocation state. There is no live status lookup.
+Every signed string and object key must equal its NFC form. The canonicalizer
+NFC-normalizes before signing, so a non-NFC value would verify while consumers
+read different text; such credentials (and presentations) are rejected. This
+also rejects keys that would collapse into one.
+
+Validity window, with `now` in milliseconds since epoch: present `issuanceDate`
+and `validFrom` must be `<= now` (`validity_started`); present `expirationDate`
+and `validUntil` must be `> now` (`not_expired`). Absent fields pass. A present
+malformed date, or a non-finite `now` with any present date, fails. If both
+`expirationDate` and `validUntil` are present they must name the same instant,
+otherwise structure fails. `checkExpiry: false` skips only the end of the window.
+
+Revocation: `credentialStatus` is outside the signed bytes, so verification
+alone does NOT establish non-revocation. An embedded `revoked: true` fails
+status, but deleting it is undetectable. `options.isRevoked(id)` is the
+authoritative input, called with the signed credential `id`; `true`, a throw,
+a non-boolean return or a missing `id` fails status. `revocationChecked` is
+true only when it answered. There is no built-in live status lookup.
+
+## Post-quantum credential proofs (v1.1)
+
+`proof.cryptosuite` selects the suite; absent or any other value keeps the
+Ed25519 path above. Both suites sign the same canonical bytes as Ed25519 and
+follow the [v1.1 vectors](tests/vectors/conformance/v1.1/vectors.json). ML-DSA-65
+is FIPS 204 pure ML-DSA with an empty context via @noble/post-quantum, with
+1952-byte keys and 3309-byte signatures.
+
+- `mldsa65-jcs-2026`: the key comes from the issuer's ML-DSA did:key
+  (`did:key:z` + base58btc of `0x91 0x24` and the raw key). `proofValue` is
+  exactly 4412 url-safe base64 chars without padding.
+- `hybrid-ed25519-mldsa65-jcs-2026`: `proofValue` is `<ed25519>~<mldsa65>`,
+  exactly one `~`, Ed25519 first (88 chars, padded) and both halves must verify.
+  The issuer is the Ed25519 did:key. Attestix has no hybrid key binding yet, so
+  the caller passes the ML-DSA key as `options.mldsa65PublicKey`. Supplying that
+  option makes the hybrid suite mandatory, which blocks relabelling a hybrid
+  credential as Ed25519-only.
+
+Post-quantum proof values are decoded strictly: whitespace, the standard
+alphabet, wrong lengths or padding and non-zero trailing bits all fail. This is
+stricter than the Python reference. Every failure returns `false` and never throws.
 
 ## Presentation proofs
 
