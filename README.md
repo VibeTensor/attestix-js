@@ -83,7 +83,8 @@ attenuation. They do not prove every possible input or every port's policy.
 import { verifyCredential } from 'attestix';
 
 // `vc` is a raw VerifiableCredential object, not an API credential record.
-const result = verifyCredential(vc);
+// `isRevoked` is your authoritative status source (e.g. a fetched status list).
+const result = verifyCredential(vc, { isRevoked: (id) => revokedIds.has(id) });
 
 if (result.valid) {
   console.log('Issuer:', result.issuer);   // did:key:z...
@@ -93,7 +94,9 @@ if (result.valid) {
 }
 
 // Per-check detail:
-// result.checks = { structure_valid, signature_valid, not_expired, not_revoked }
+// result.checks = { structure_valid, signature_valid, not_expired,
+//                   validity_started, not_revoked }
+// result.revocationChecked is false unless `isRevoked` was consulted.
 ```
 
 `verifyCredential` signs everything except top-level `proof` and
@@ -102,12 +105,19 @@ a present verification method must be a nonempty string with the same issuer
 DID before `#`. `verifyPresentation` instead binds the proof to signed `holder`
 and checks every embedded credential.
 
-By default, a present malformed expiry or non-finite `now` fails expiry;
-absent expiry is allowed. `options.now` is milliseconds since epoch for
-credentials and embedded credentials. `checkExpiry: false` intentionally skips
-that check. A valid credential requires structure, signature, expiry, and
-embedded revocation checks. Offline status is only the embedded boolean
-`credentialStatus.revoked`; it does not establish live revocation state.
+The validity window requires `issuanceDate` and `validFrom` (when present) to
+be at or before `now`, and `expirationDate` and `validUntil` (when present) to
+be after it. A present malformed date or non-finite `now` fails, and
+`expirationDate` and `validUntil` that name different instants are rejected.
+`options.now` is milliseconds since epoch. `checkExpiry: false` skips only the
+end of the window. Signed strings and keys must already be NFC-normalized, so
+the verified bytes are exactly what a consumer reads.
+
+**`valid: true` alone does not mean the credential is not revoked.**
+`credentialStatus` is not signed, so anyone can delete an embedded revoked flag.
+That flag can only make the result stricter. Pass `isRevoked` with an
+authoritative source and require `revocationChecked: true`; a throw, a
+non-boolean (including a Promise) or a missing credential `id` fails closed.
 
 Invalid proof/key/canonicalization input returns a negative signature result.
 Direct canonicalization throws for unsupported values. This is not a full W3C

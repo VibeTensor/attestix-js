@@ -22,8 +22,15 @@ import {
 export interface CredentialChecks {
 	structure_valid: boolean;
 	signature_valid: boolean;
+	/** expirationDate and validUntil, when present, are after `now`. */
 	not_expired: boolean;
-	/** Revocation cannot be confirmed offline; true unless embedded status says revoked. */
+	/** issuanceDate and validFrom, when present, are at or before `now`. */
+	validity_started: boolean;
+	/**
+	 * False if the embedded (unsigned) status says revoked or `isRevoked` says
+	 * revoked or fails. True does NOT establish non-revocation unless
+	 * `revocationChecked` is also true.
+	 */
 	not_revoked: boolean;
 }
 
@@ -31,6 +38,8 @@ export interface VerifyCredentialResult {
 	valid: boolean;
 	reason?: string;
 	checks: CredentialChecks;
+	/** True only if `options.isRevoked` was consulted for this credential's id. */
+	revocationChecked: boolean;
 	issuer?: string;
 	subject?: string;
 	type?: string[];
@@ -39,8 +48,16 @@ export interface VerifyCredentialResult {
 export interface VerifyCredentialOptions {
 	/** Override "now" for expiry checks (ms epoch). Defaults to Date.now(). */
 	now?: number;
-	/** If false, skip the expirationDate check. Default true. */
+	/** If false, skip the expirationDate and validUntil checks. Default true. */
 	checkExpiry?: boolean;
+	/**
+	 * Authoritative revocation source, called with the signed credential `id`;
+	 * return true if revoked. `credentialStatus` is outside the signed bytes, so
+	 * without this an attacker can simply delete an embedded revoked flag. A
+	 * throw, a non-boolean return (including a Promise) or a missing `id` fails
+	 * closed.
+	 */
+	isRevoked?: (credentialId: string) => boolean;
 	/**
 	 * Raw 1952-byte ML-DSA-65 public key for `hybrid-ed25519-mldsa65-jcs-2026`
 	 * proofs. Attestix has no hybrid key-binding format yet, so the caller must
@@ -70,6 +87,29 @@ function stripFields(obj: JsonObject, fields: string[]): JsonObject {
 		if (!fields.includes(k)) out[k] = obj[k];
 	}
 	return out;
+}
+
+/**
+ * True if any string or object key would change under the canonicalizer's NFC
+ * normalization. Such a credential's signed bytes differ from what a consumer
+ * reads, and two distinct keys can only collapse into one if one is not NFC.
+ */
+function hasUnnormalizedText(value: JsonValue): boolean {
+	if (typeof value === 'string') return value !== value.normalize('NFC');
+	if (Array.isArray(value)) return value.some(hasUnnormalizedText);
+	if (isObject(value)) {
+		return Object.keys(value).some(
+			(k) => k !== k.normalize('NFC') || hasUnnormalizedText(value[k]),
+		);
+	}
+	return false;
+}
+
+/** Parse a signed date field; absent is undefined, anything unparseable is NaN. */
+function dateField(obj: JsonObject, key: string): number | undefined {
+	if (!Object.prototype.hasOwnProperty.call(obj, key)) return undefined;
+	const v = obj[key];
+	return typeof v === 'string' ? Date.parse(v) : NaN;
 }
 
 /**
@@ -120,36 +160,70 @@ export function verifyCredential(
 		structure_valid: false,
 		signature_valid: false,
 		not_expired: false,
+		validity_started: false,
 		not_revoked: true,
 	};
+	const fail = (reason: string): VerifyCredentialResult => ({
+		valid: false,
+		reason,
+		checks,
+		revocationChecked: false,
+	});
 
 	if (!isObject(credential)) {
-		return { valid: false, reason: 'Credential is not an object', checks };
+		return fail('Credential is not an object');
 	}
 
 	const type = credential.type;
 	const types = Array.isArray(type) ? (type as string[]) : [];
 	if (!types.includes('VerifiableCredential')) {
-		return { valid: false, reason: 'Not a VerifiableCredential', checks };
+		return fail('Not a VerifiableCredential');
+	}
+	try {
+		if (hasUnnormalizedText(stripFields(credential, VC_MUTABLE_FIELDS))) {
+			return fail('Credential contains text that is not NFC-normalized');
+		}
+	} catch {
+		return fail('Credential is too deeply nested');
+	}
+	const expiration = dateField(credential, 'expirationDate');
+	const validUntil = dateField(credential, 'validUntil');
+	// NaN !== NaN, so two unparseable values also count as a conflict.
+	if (expiration !== undefined && validUntil !== undefined && expiration !== validUntil) {
+		return fail('expirationDate and validUntil disagree');
 	}
 	checks.structure_valid = true;
 
-	// Embedded revocation status (offline can only read what's present).
+	// Revocation. The embedded status is unsigned: it may only make the result
+	// stricter. Only `isRevoked` can establish that a credential is not revoked.
 	const status = credential.credentialStatus;
 	if (isObject(status) && status.revoked === true) {
 		checks.not_revoked = false;
 	}
-
-	// Expiry.
-	const checkExpiry = options.checkExpiry !== false;
-	const expStr = credential.expirationDate;
-	if (checkExpiry && Object.prototype.hasOwnProperty.call(credential, 'expirationDate')) {
-		const exp = typeof expStr === 'string' ? Date.parse(expStr) : NaN;
-		const now = options.now ?? Date.now();
-		checks.not_expired = Number.isFinite(exp) && Number.isFinite(now) && now < exp;
-	} else {
-		checks.not_expired = true;
+	let revocationChecked = false;
+	let revocationError = false;
+	if (options.isRevoked) {
+		try {
+			const id = credential.id;
+			if (typeof id !== 'string' || !id) throw new Error('Credential has no id');
+			const revoked: unknown = options.isRevoked(id);
+			if (typeof revoked !== 'boolean') throw new Error('isRevoked must return a boolean');
+			if (revoked) checks.not_revoked = false;
+			revocationChecked = true;
+		} catch {
+			checks.not_revoked = false;
+			revocationError = true;
+		}
 	}
+
+	// Validity window. Present but unparseable dates fail closed.
+	const now = options.now ?? Date.now();
+	const ends = options.checkExpiry !== false ? [expiration, validUntil] : [];
+	checks.not_expired = ends.every(
+		(t) => t === undefined || (Number.isFinite(t) && Number.isFinite(now) && now < t),
+	);
+	checks.validity_started = [dateField(credential, 'issuanceDate'), dateField(credential, 'validFrom')]
+		.every((t) => t === undefined || (Number.isFinite(t) && Number.isFinite(now) && t <= now));
 
 	// Signature.
 	const proof = credential.proof;
@@ -197,11 +271,13 @@ export function verifyCredential(
 		checks.structure_valid &&
 		checks.signature_valid &&
 		checks.not_expired &&
+		checks.validity_started &&
 		checks.not_revoked;
 
 	const result: VerifyCredentialResult = {
 		valid,
 		checks,
+		revocationChecked,
 		type: types,
 	};
 	if (issuer !== undefined) result.issuer = issuer;
@@ -211,9 +287,13 @@ export function verifyCredential(
 			? 'Invalid signature'
 			: !checks.not_expired
 				? 'Credential expired'
-				: !checks.not_revoked
-					? 'Credential revoked'
-					: 'Verification failed';
+				: !checks.validity_started
+					? 'Credential not yet valid'
+					: revocationError
+						? 'Revocation status could not be checked'
+						: !checks.not_revoked
+							? 'Credential revoked'
+							: 'Verification failed';
 	}
 	return result;
 }
@@ -273,6 +353,9 @@ export function verifyPresentation(
 				throw new Error('Verification method does not match holder');
 			}
 			const payload = stripFields(presentation, ['proof']);
+			if (hasUnnormalizedText(payload)) {
+				throw new Error('Presentation contains text that is not NFC-normalized');
+			}
 			const message = canonicalize(payload);
 			const sig = base64urlDecode(proof.proofValue);
 			const pub = didKeyToPublicKey(holder);

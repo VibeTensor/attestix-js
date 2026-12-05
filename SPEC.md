@@ -60,11 +60,24 @@ alphabets; Attestix VC wire proofs use padded base64url.
 structure, signature, expiry, and embedded status. Structure requires a type
 array containing VerifiableCredential; this is not complete schema validation.
 
-Absent expirationDate passes expiry. A present malformed date fails it. A valid
-expiry requires `now < expiry`, with `now` in milliseconds since epoch;
-non-finite `now` fails when checking a present expiry. `checkExpiry: false`
-intentionally disables this check. A local revoked boolean fails status; absent
-status does not establish current revocation state. There is no live status lookup.
+Every signed string and object key must equal its NFC form. The canonicalizer
+NFC-normalizes before signing, so a non-NFC value would verify while consumers
+read different text; such credentials (and presentations) are rejected. This
+also rejects keys that would collapse into one.
+
+Validity window, with `now` in milliseconds since epoch: present `issuanceDate`
+and `validFrom` must be `<= now` (`validity_started`); present `expirationDate`
+and `validUntil` must be `> now` (`not_expired`). Absent fields pass. A present
+malformed date, or a non-finite `now` with any present date, fails. If both
+`expirationDate` and `validUntil` are present they must name the same instant,
+otherwise structure fails. `checkExpiry: false` skips only the end of the window.
+
+Revocation: `credentialStatus` is outside the signed bytes, so verification
+alone does NOT establish non-revocation. An embedded `revoked: true` fails
+status, but deleting it is undetectable. `options.isRevoked(id)` is the
+authoritative input, called with the signed credential `id`; `true`, a throw,
+a non-boolean return or a missing `id` fails status. `revocationChecked` is
+true only when it answered. There is no built-in live status lookup.
 
 ## Post-quantum credential proofs (v1.1)
 
