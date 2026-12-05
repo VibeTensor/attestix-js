@@ -3,13 +3,20 @@
  * Presentations. Reproduces the Python engine's signing rules (see SPEC.md
  * section 5/section 6): the signature covers the credential object with `proof` and
  * `credentialStatus` removed, canonicalized via the JCS rules, verified with
- * the issuer's did:key Ed25519 public key.
+ * the issuer's did:key Ed25519 public key. Proofs whose `cryptosuite` is
+ * `mldsa65-jcs-2026` or `hybrid-ed25519-mldsa65-jcs-2026` are verified per
+ * attestix spec/verify/v1.1 instead.
  */
 
 import { canonicalize, type JsonValue } from './jcs.js';
-import { base64urlDecode } from './base64url.js';
+import { base64urlDecode, base64urlDecodeStrict } from './base64url.js';
 import { didKeyToPublicKey, didFromVerificationMethod } from './didkey.js';
 import { verifyEd25519 } from './ed25519.js';
+import {
+	mldsa65DidKeyToPublicKey,
+	verifyMlDsa65,
+	MLDSA65_SIGNATURE_BYTES,
+} from './mldsa.js';
 
 /** Per-check booleans mirroring the Python verifier's `checks` object. */
 export interface CredentialChecks {
@@ -34,7 +41,19 @@ export interface VerifyCredentialOptions {
 	now?: number;
 	/** If false, skip the expirationDate check. Default true. */
 	checkExpiry?: boolean;
+	/**
+	 * Raw 1952-byte ML-DSA-65 public key for `hybrid-ed25519-mldsa65-jcs-2026`
+	 * proofs. Attestix has no hybrid key-binding format yet, so the caller must
+	 * obtain this key from a trusted source. When set, ONLY hybrid proofs are
+	 * accepted, so a hybrid credential cannot be downgraded to Ed25519 alone.
+	 */
+	mldsa65PublicKey?: Uint8Array;
 }
+
+/** Cryptosuite for pure FIPS 204 ML-DSA-65 proofs (issuer is an ML-DSA did:key). */
+export const SUITE_MLDSA65 = 'mldsa65-jcs-2026';
+/** Cryptosuite for Ed25519 + ML-DSA-65 proofs: `<ed25519>~<mldsa65>`. */
+export const SUITE_HYBRID = 'hybrid-ed25519-mldsa65-jcs-2026';
 
 type JsonObject = { [key: string]: JsonValue };
 
@@ -54,7 +73,43 @@ function stripFields(obj: JsonObject, fields: string[]): JsonObject {
 }
 
 /**
- * Verify a single VC's Ed25519 proof, structure, expiry, and embedded
+ * Check `proofValue` over `message` for the proof's cryptosuite. A missing or
+ * unrecognised cryptosuite takes the v1 Ed25519 path unchanged. May throw on
+ * malformed DIDs; the caller treats a throw as an invalid signature.
+ */
+function verifyProofValue(
+	suite: JsonValue | undefined,
+	proofValue: string,
+	message: Uint8Array,
+	issuerDid: string,
+	mldsa65PublicKey: Uint8Array | undefined,
+): boolean {
+	if (suite === SUITE_HYBRID) {
+		if (!mldsa65PublicKey) return false;
+		const halves = proofValue.split('~');
+		if (halves.length !== 2) return false;
+		const edSig = base64urlDecodeStrict(halves[0], 64, true);
+		const pqSig = base64urlDecodeStrict(halves[1], MLDSA65_SIGNATURE_BYTES, false);
+		if (!edSig || !pqSig) return false;
+		// Both halves sign the same bytes; never accept one alone (anti-stripping).
+		return (
+			verifyEd25519(edSig, message, didKeyToPublicKey(issuerDid)) &&
+			verifyMlDsa65(pqSig, message, mldsa65PublicKey)
+		);
+	}
+	// A caller that supplies the ML-DSA key expects a hybrid proof. The proof
+	// object is unsigned, so without this an attacker could relabel a hybrid
+	// credential as plain Ed25519 and drop the post-quantum half.
+	if (mldsa65PublicKey) return false;
+	if (suite === SUITE_MLDSA65) {
+		const sig = base64urlDecodeStrict(proofValue, MLDSA65_SIGNATURE_BYTES, false);
+		return sig !== null && verifyMlDsa65(sig, message, mldsa65DidKeyToPublicKey(issuerDid));
+	}
+	return verifyEd25519(base64urlDecode(proofValue), message, didKeyToPublicKey(issuerDid));
+}
+
+/**
+ * Verify a single VC's proof (Ed25519, ML-DSA-65 or hybrid), structure, expiry, and embedded
  * revocation status - without contacting the Attestix API.
  */
 export function verifyCredential(
@@ -120,9 +175,13 @@ export function verifyCredential(
 			}
 			const payload = stripFields(credential, VC_MUTABLE_FIELDS);
 			const message = canonicalize(payload);
-			const sig = base64urlDecode(proof.proofValue);
-			const pub = didKeyToPublicKey(issuerDid);
-			checks.signature_valid = verifyEd25519(sig, message, pub);
+			checks.signature_valid = verifyProofValue(
+				proof.cryptosuite,
+				proof.proofValue,
+				message,
+				issuerDid,
+				options.mldsa65PublicKey,
+			);
 		} catch {
 			checks.signature_valid = false;
 		}
