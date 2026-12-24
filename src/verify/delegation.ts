@@ -55,6 +55,11 @@ export interface VerifyDelegationResult {
 }
 
 export interface VerifyDelegationOptions {
+	/**
+	 * did:key(s) of the Attestix server(s) you trust, obtained out of band.
+	 * Every link must be signed by one of them. Without it nothing is valid.
+	 */
+	trustedIssuers: string[];
 	/** Override "now" in unix seconds. Defaults to current time. */
 	now?: number;
 	/** Clock skew tolerance in seconds for exp/nbf. Default 0. */
@@ -93,78 +98,53 @@ function isSubset(child: string[], parent: string[]): boolean {
  * Verify a delegation token and its full proof chain.
  *
  * @param token Either a single leaf JWT string (its `prf` chain is walked
- *   internally) or an array of JWT strings ordered leaf..root. When an array
- *   is given, the leaf's `prf` linkage is still validated against the provided
- *   parents.
+ *   internally) or an array of JWT strings ordered leaf..root, in which each
+ *   token must be listed in the `prf` of the one before it.
+ * @param options `trustedIssuers` is required.
  */
 export function verifyDelegationChain(
 	token: string | string[],
-	options: VerifyDelegationOptions = {},
+	options: VerifyDelegationOptions,
 ): VerifyDelegationResult {
-	const now = options.now ?? Math.floor(Date.now() / 1000);
-	const tol = options.clockToleranceSeconds ?? 0;
+	const now = options?.now ?? Math.floor(Date.now() / 1000);
+	const tol = options?.clockToleranceSeconds ?? 0;
 	const links: DelegationLinkResult[] = [];
 
-	if (Array.isArray(token)) {
-		if (token.length === 0) {
-			return {
-				valid: false,
-				reason: 'Empty delegation chain',
-				links,
-				capabilities: [],
-			};
-		}
-		// Verify each provided link independently, then enforce linkage +
-		// attenuation between consecutive links (leaf..root order).
-		const decoded: DecodedToken[] = [];
-		for (const t of token) {
-			let d: DecodedToken;
-			try {
-				d = decodeJwt(t);
-			} catch (e) {
-				return {
-					valid: false,
-					reason: `Malformed token in chain: ${(e as Error).message}`,
-					links,
-					capabilities: [],
-				};
-			}
-			decoded.push(d);
-		}
-		for (const d of decoded) {
-			const link = verifySingle(d, now, tol);
-			links.push(link);
-			if (!link.signatureValid) {
-				return { valid: false, reason: 'Invalid signature in chain', links, capabilities: [] };
-			}
-			if (link.expired) {
-				return { valid: false, reason: 'A delegation in the chain has expired', links, capabilities: [] };
-			}
-			if (link.notYetValid) {
-				return { valid: false, reason: 'A delegation in the chain is not yet valid (nbf)', links, capabilities: [] };
-			}
-		}
-		// Attenuation + linkage across consecutive links (child = i, parent = i+1).
-		for (let i = 0; i < decoded.length - 1; i++) {
-			const child = decoded[i].claims;
-			const parent = decoded[i + 1].claims;
-			if (!isSubset(child.att, parent.att)) {
-				return {
-					valid: false,
-					reason: 'Capability escalation: child att is not a subset of parent att',
-					links,
-					capabilities: [],
-				};
-			}
-		}
-		return { valid: true, links, capabilities: decoded[0].claims.att };
+	const fail = (reason: string): VerifyDelegationResult => ({
+		valid: false,
+		reason,
+		links,
+		capabilities: [],
+	});
+
+	const trusted = options?.trustedIssuers;
+	if (!Array.isArray(trusted) || trusted.length === 0) {
+		return fail('trustedIssuers is required: a token cannot vouch for its own signer');
 	}
 
-	// Single token: walk its prf chain recursively.
+	const tokens = Array.isArray(token) ? token : [token];
+	if (tokens.length === 0) {
+		return fail('Empty delegation chain');
+	}
+	// An explicit array must be the leaf's own proof chain, not merely a set of
+	// tokens that each verify alone. The walk below then checks every link.
+	for (let i = 0; i < tokens.length - 1; i++) {
+		let proofs: string[];
+		try {
+			proofs = decodeJwt(tokens[i]).claims.prf;
+		} catch (e) {
+			return fail(`Malformed token in chain: ${(e as Error).message}`);
+		}
+		if (!proofs.includes(tokens[i + 1])) {
+			return fail('Broken chain: a listed parent is not in the child proof chain');
+		}
+	}
+
+	// Walk the leaf's prf chain recursively.
 	const seen = new Set<string>();
-	const result = verifyRecursive(token, now, tol, seen, links, null);
+	const result = verifyRecursive(tokens[0], now, tol, trusted, seen, links, null);
 	if (!result.ok) {
-		return { valid: false, reason: result.reason, links, capabilities: [] };
+		return fail(result.reason ?? 'Verification failed');
 	}
 	return { valid: true, links, capabilities: links[0]?.capabilities ?? [] };
 }
@@ -179,9 +159,10 @@ function verifyRecursive(
 	token: string,
 	now: number,
 	tol: number,
+	trusted: string[],
 	seen: Set<string>,
 	links: DelegationLinkResult[],
-	childAtt: string[] | null,
+	child: DelegationClaims | null,
 ): RecursiveResult {
 	let decoded: DecodedToken;
 	try {
@@ -199,6 +180,9 @@ function verifyRecursive(
 		}
 		seen.add(link.jti);
 	}
+	if (!trusted.includes(link.issuer)) {
+		return { ok: false, reason: 'Token issuer is not trusted' };
+	}
 	if (!link.signatureValid) {
 		return { ok: false, reason: 'Invalid token signature' };
 	}
@@ -210,8 +194,15 @@ function verifyRecursive(
 	}
 
 	const att = decoded.claims.att;
-	// Attenuation: this link is the parent of `childAtt`; child must be subset.
-	if (childAtt !== null && !isSubset(childAtt, att)) {
+	// Continuity: only the agent that received this grant may delegate it on.
+	if (child !== null && (!child.delegator || child.delegator !== decoded.claims.aud)) {
+		return {
+			ok: false,
+			reason: "Broken chain: delegator is not the parent's audience",
+		};
+	}
+	// Attenuation: this link is the parent of `child`; child must be subset.
+	if (child !== null && !isSubset(child.att, att)) {
 		return {
 			ok: false,
 			reason: 'Capability escalation: child att is not a subset of parent att',
@@ -227,9 +218,10 @@ function verifyRecursive(
 			parentToken,
 			now,
 			tol,
+			trusted,
 			seen,
 			links,
-			att,
+			decoded.claims,
 		);
 		if (!parentResult.ok) {
 			return {

@@ -16,7 +16,7 @@ used by the verifier, including TextEncoder/TextDecoder and Unicode normalizatio
 npm install attestix
 ```
 
-The source manifest version is 0.4.2. This does not establish that a
+The source manifest version is 0.5.0. This does not establish that a
 registry release contains the current main-branch fixes. Select a reviewed
 published version or build a reviewed checkout:
 
@@ -27,7 +27,7 @@ npm test
 npm run build
 ```
 
-See [CHANGELOG.md](CHANGELOG.md) for the 0.4.2 release changes.
+See [CHANGELOG.md](CHANGELOG.md) for the 0.5.0 release changes.
 
 ## Quick Start
 
@@ -115,6 +115,12 @@ schema validator or JSON-LD processor. Presentation verification does not check
 expected challenge/domain, freshness, or replay policy; apply those checks
 before relying on a holder authentication result.
 
+### Parse JSON before verifying
+
+`verifyCredential` receives an object, so it cannot see a key that was repeated
+in the original text: `JSON.parse` keeps the last one. Use only the parsed object
+that was verified, never the raw text, for later decisions.
+
 ### Verify a delegation chain
 
 ```typescript
@@ -122,24 +128,28 @@ import { verifyDelegationChain } from 'attestix';
 
 // Pass the leaf JWT (its `prf` parent chain is walked automatically),
 // or an explicit array of tokens ordered leaf..root.
-const result = verifyDelegationChain(leafToken);
+// `trustedIssuers` is required: the did:key of the Attestix server you trust,
+// obtained out of band. Never copy it from the token you are checking.
+const result = verifyDelegationChain(leafToken, {
+  trustedIssuers: [ATTESTIX_SERVER_DID],
+});
 
-if (result.valid) {
+// links[0] is the leaf. Check that its audience is the agent presenting it.
+if (result.valid && result.links[0].audience === presentingAgentId) {
   console.log('Effective capabilities:', result.capabilities);
   console.log('Chain length:', result.links.length);
 }
 ```
 
-For a single token, verification walks `prf`, checks each EdDSA signature,
-numeric `exp` and `nbf`, repeated-`jti` cycles, and capability attenuation.
+Verification walks `prf` and checks each EdDSA signature against
+`trustedIssuers`, numeric `exp` and `nbf`, repeated-`jti` cycles, that each
+delegator is the audience of its parent, and capability attenuation.
 `options.now` uses Unix seconds here, unlike credential verification.
 
-An explicit array is ordered leaf..root. That path checks listed signatures,
-numeric time claims, and attenuation between consecutive tokens; it does not
-independently enforce `prf` linkage or cycle detection. Use the single-token
-recursive path when ancestry checks are required. Missing/non-numeric time
-claims are not a required-expiry policy; apply required-claim and audience
-policy in the application. Neither path performs live revocation checks.
+An explicit array is ordered leaf..root and must match the `prf` of each token;
+the leaf is then verified in the same way. A missing time claim is not an
+expiry policy: apply required-claim and audience policy in the application. No
+path performs live revocation checks.
 
 ### Lower-level primitives
 
@@ -244,7 +254,7 @@ import {
 |--------|-------------|
 | `verifyCredential(vc, options?)` | Verify a W3C VC's Ed25519 proof, structure, and expiry offline |
 | `verifyPresentation(vp, options?)` | Verify a VP's holder proof and every embedded credential offline |
-| `verifyDelegationChain(token \| tokens, options?)` | Recursive proof verification for a leaf token, or listed-link verification for an explicit array |
+| `verifyDelegationChain(token \| tokens, { trustedIssuers })` | Recursive proof verification of the leaf token against the issuers you trust. An explicit array must match the leaf's proof chain |
 | `canonicalize(value)` | Canonical bytes for supported v1 JSON values; throws on unsupported input |
 | `didKeyToPublicKey(did)` / `publicKeyToDidKey(bytes)` | did:key (Ed25519) decode / encode |
 | `verifyEd25519(sig, msg, pubKey)` | Raw Ed25519 signature verification |

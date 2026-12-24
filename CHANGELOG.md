@@ -5,6 +5,17 @@ All notable changes to the `attestix` npm package are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - Unreleased
+
+### Security
+
+- **Breaking:** `verifyDelegationChain` requires `trustedIssuers`, the did:key(s)
+  of the Attestix servers you trust. Before, a chain signed by any key could
+  return `valid: true`. Calls without it now return `valid: false`.
+- Reject a delegation whose delegator is not the audience of its parent, and an
+  explicit token array that is not the leaf's own proof chain.
+- `verifyPresentation` no longer accepts a presentation without credentials.
+
 ## [0.4.2] - 2026-10-12
 
 Includes the verification fixes merged after 0.4.1. Historical entries below

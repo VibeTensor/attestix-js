@@ -33,7 +33,10 @@ const escalation: { leaf_token: string; chain_leaf_to_root: string[] } = JSON.pa
 // with a generous skew/now so they remain valid regardless of when tests run.
 // The fixture is regenerated each build, so "now" = Date.now() is fine; we add
 // a large clock tolerance to avoid flakiness.
-const OPTS = { clockToleranceSeconds: 10 * 365 * 24 * 3600 };
+const OPTS = {
+	clockToleranceSeconds: 10 * 365 * 24 * 3600,
+	trustedIssuers: [fixture.server_did],
+};
 
 describe('verifyDelegationChain - cross-engine UCAN/JWT verification', () => {
 	it('accepts a valid 3-link chain from a single leaf token (walks prf)', () => {
@@ -97,6 +100,7 @@ describe('verifyDelegationChain - cross-engine UCAN/JWT verification', () => {
 	it('marks an expired delegation invalid (no clock tolerance)', () => {
 		// With now far in the future and zero tolerance, exp is in the past.
 		const result = verifyDelegationChain(fixture.leaf_token, {
+			trustedIssuers: [fixture.server_did],
 			now: Date.parse('2099-01-01T00:00:00Z') / 1000,
 			clockToleranceSeconds: 0,
 		});

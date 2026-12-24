@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { canonicalize } from '../src/verify/jcs.js';
 import { didKeyToPublicKey } from '../src/verify/didkey.js';
 import { verifyCredential } from '../src/verify/credential.js';
-import { verifyDelegationChain } from '../src/verify/delegation.js';
+import { decodeDelegationUnsafe, verifyDelegationChain } from '../src/verify/delegation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -95,6 +95,7 @@ describe(`shared verifier conformance vectors (attestix ${suite.attestix_version
 						v.input.parent_token as string,
 					];
 					const result = verifyDelegationChain(chain, {
+						trustedIssuers: [decodeDelegationUnsafe(chain[0]).iss],
 						now: 1767225601, // 1s after the fixtures' iat (2026-01-01T00:00:01Z)
 						clockToleranceSeconds: 0,
 					});

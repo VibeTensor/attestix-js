@@ -81,13 +81,14 @@ is not independently rejected when the holder proof is valid.
 
 A token is compact JWS `base64url(header).base64url(payload).base64url(signature)`.
 Signatures cover the literal first two segments joined by a dot, not canonical
-JSON. Only EdDSA is accepted, using the token's `iss` did:key.
+JSON. Only EdDSA is accepted, using the token's `iss` did:key, which must be one
+of the caller's `trustedIssuers`. Without trusted issuers no chain is valid.
 
 A single leaf token invokes recursive `prf` verification: signature checks,
-numeric exp/nbf checks, repeated-jti detection, and child capability subset
-against each referenced parent. An array is ordered leaf..root and checks each
-listed signature/time plus consecutive capability subset; that array path does
-not independently validate prf linkage or cycles.
+numeric exp/nbf checks, repeated-jti detection, child capability subset against
+each referenced parent, and a check that the child's delegator is the parent's
+audience. An array is ordered leaf..root; each entry must list the next one in
+its `prf`, and the leaf is then verified in the same way.
 
 Delegation time options are Unix seconds. Numeric exp is considered expired
 when `exp + tolerance < now`; numeric nbf is not yet valid when

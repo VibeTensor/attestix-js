@@ -228,7 +228,8 @@ export function verifyPresentation(
 		: [];
 	const credentialResults = creds.map((c) => verifyCredential(c, options));
 
-	const credsValid = credentialResults.every((r) => r.valid);
+	// Nothing to check is not a pass.
+	const credsValid = creds.length > 0 && credentialResults.every((r) => r.valid);
 	const valid = vpSignatureValid && credsValid;
 
 	const result: VerifyPresentationResult = {
@@ -241,7 +242,9 @@ export function verifyPresentation(
 	if (!valid) {
 		result.reason = !vpSignatureValid
 			? 'Invalid presentation signature'
-			: 'One or more embedded credentials failed verification';
+			: creds.length === 0
+				? 'Presentation contains no credentials'
+				: 'One or more embedded credentials failed verification';
 	}
 	return result;
 }

@@ -1,6 +1,6 @@
 {
 	"name": "attestix",
-	"version": "0.4.2",
+	"version": "0.5.0",
 	"description": "TypeScript SDK for Attestix - Attestation Infrastructure for AI Agents. REST client and offline Ed25519 credential and UCAN delegation verifier for the supported Attestix canonical profile.",
 	"type": "module",
 	"main": "dist/index.js",
