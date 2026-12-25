@@ -89,12 +89,16 @@ function decodeJwt(token: string): DecodedToken {
 	return { claims, signingInput, signature };
 }
 
-/** Whether an object in this (already parsed) JSON text repeats a key. */
+/** The nesting that every Attestix SDK reads in a token. */
+const MAX_DEPTH = 127;
+
+/** Whether an object in this (already parsed) JSON text repeats a key. Throws when it nests too deeply. */
 function hasRepeatedKey(json: string): boolean {
 	const open: Set<string>[] = [];
-	for (const [part, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/g)) {
-		if (part === '{') open.push(new Set());
-		else if (part === '}') open.pop();
+	for (const [part, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}[\]]/g)) {
+		if (part === '{' || part === '[') {
+			if (open.push(new Set()) > MAX_DEPTH) throw new Error('nested too deeply');
+		} else if (part === '}' || part === ']') open.pop();
 		else if (name) {
 			const keys = open[open.length - 1];
 			const key = JSON.parse(name) as string;

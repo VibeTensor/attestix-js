@@ -14,8 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return `valid: true`. Calls without it now return `valid: false`.
 - Reject a delegation whose delegator is not the audience of its parent, and an
   explicit token array that is not the leaf's own proof chain.
-- Reject delegation tokens whose header is not EdDSA, that repeat a JSON key, or
-  whose claims have the wrong type. Before, a `prf` or `exp` of the wrong type was
+- Reject delegation tokens whose header is not EdDSA, that repeat a JSON key,
+  that nest JSON more than 127 levels deep, or whose claims have the wrong type. Before, a `prf` or `exp` of the wrong type was
   ignored.
 - `verifyPresentation` no longer accepts a presentation without credentials.
 
