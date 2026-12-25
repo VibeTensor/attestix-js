@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { publicKeyToDidKey, verifyDelegationChain, verifyPresentation, canonicalize } from '../src/verify/index.js';
 
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -44,6 +45,21 @@ describe('delegation chain trust', () => {
 	it('rejects an array whose parent is not in the child proof chain', () => {
 		const unlinked = mint(server, { jti: 'e', delegator: 'bob', aud: 'y', att: ['read'], prf: [] });
 		expect(verify([unlinked, root]).valid).toBe(false);
+	});
+});
+
+describe('chain vectors shared with the other SDKs', () => {
+	const doc = JSON.parse(readFileSync(new URL('./vectors/chain-links.json', import.meta.url), 'utf-8'));
+	const options = { trustedIssuers: [doc.issuer], now: doc.now };
+
+	it.each(doc.cases)('$name', ({ chain, reason }) => {
+		const result = verifyDelegationChain([...chain].reverse(), options);
+		expect(result.valid).toBe(reason === null);
+		if (reason) expect(result.reason).toContain(reason);
+	});
+
+	it.each(doc.malformed)('$name', ({ chain, valid }) => {
+		expect(verifyDelegationChain(chain.at(-1), options).valid).toBe(valid);
 	});
 });
 

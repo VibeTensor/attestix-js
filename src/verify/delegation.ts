@@ -89,6 +89,52 @@ function decodeJwt(token: string): DecodedToken {
 	return { claims, signingInput, signature };
 }
 
+/** Whether an object in this (already parsed) JSON text repeats a key. */
+function hasRepeatedKey(json: string): boolean {
+	const open: Set<string>[] = [];
+	for (const [part, name] of json.matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/g)) {
+		if (part === '{') open.push(new Set());
+		else if (part === '}') open.pop();
+		else if (name) {
+			const keys = open[open.length - 1];
+			const key = JSON.parse(name) as string;
+			if (keys.has(key)) return true;
+			keys.add(key);
+		}
+	}
+	return false;
+}
+
+/** Throw unless the token is EdDSA and its known claims have the right types. */
+function assertWellFormed(token: string): void {
+	const [header, claims] = token.split('.').slice(0, 2).map((part) => {
+		const json = new TextDecoder().decode(base64urlDecode(part));
+		const value = JSON.parse(json) as Record<string, unknown> | null;
+		if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+			throw new Error('not a JSON object');
+		}
+		if (hasRepeatedKey(json)) throw new Error('repeated key');
+		return value;
+	});
+	if (header.alg !== 'EdDSA') throw new Error('alg is not EdDSA');
+	for (const name of ['iss', 'aud', 'sub', 'delegator', 'jti']) {
+		if (name in claims && typeof claims[name] !== 'string') {
+			throw new Error(`${name} is not a string`);
+		}
+	}
+	for (const name of ['exp', 'nbf', 'iat']) {
+		if (name in claims && !Number.isFinite(claims[name])) {
+			throw new Error(`${name} is not a number`);
+		}
+	}
+	for (const name of ['att', 'prf']) {
+		const value = claims[name];
+		if (name in claims && !(Array.isArray(value) && value.every((v) => typeof v === 'string'))) {
+			throw new Error(`${name} is not a list of strings`);
+		}
+	}
+}
+
 function isSubset(child: string[], parent: string[]): boolean {
 	const parentSet = new Set(parent);
 	return child.every((c) => parentSet.has(c));
@@ -167,6 +213,7 @@ function verifyRecursive(
 	let decoded: DecodedToken;
 	try {
 		decoded = decodeJwt(token);
+		assertWellFormed(token);
 	} catch (e) {
 		return { ok: false, reason: `Malformed token: ${(e as Error).message}` };
 	}

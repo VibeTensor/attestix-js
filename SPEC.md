@@ -74,8 +74,8 @@ credential is verified with the credential options. The result requires the
 holder signature and all included credential results.
 
 Challenge/domain expectations, freshness, and replay policy are application
-checks; this function does not validate them. An empty embedded-credential list
-is not independently rejected when the holder proof is valid.
+checks; this function does not validate them. A presentation without credentials
+is not valid.
 
 ## Delegation tokens
 
@@ -92,8 +92,10 @@ its `prf`, and the leaf is then verified in the same way.
 
 Delegation time options are Unix seconds. Numeric exp is considered expired
 when `exp + tolerance < now`; numeric nbf is not yet valid when
-`nbf - tolerance > now`. Missing or non-numeric claims do not enforce a required
-expiry. No iat, audience, or live-revocation policy is enforced. Apply required
+`nbf - tolerance > now`. A missing exp does not expire. A token is refused when
+its header or payload repeats a key, when exp, nbf or iat is not a finite number,
+when iss, aud, sub, delegator or jti is not a string, or when att or prf is not a
+list of strings. No iat, audience, or live-revocation policy is enforced. Apply required
 claims and trust policy before authorization. `decodeDelegationUnsafe` only
 decodes claims and is not a verification result.
 
