@@ -16,7 +16,7 @@ used by the verifier, including TextEncoder/TextDecoder and Unicode normalizatio
 npm install attestix
 ```
 
-The source manifest version is 0.5.0. This does not establish that a
+The source manifest version is 0.5.1. This does not establish that a
 registry release contains the current main-branch fixes. Select a reviewed
 published version or build a reviewed checkout:
 
@@ -27,7 +27,7 @@ npm test
 npm run build
 ```
 
-See [CHANGELOG.md](CHANGELOG.md) for the 0.5.0 release changes.
+See [CHANGELOG.md](CHANGELOG.md) for the 0.5.1 release changes.
 
 ## Quick Start
 
@@ -102,6 +102,13 @@ a present verification method must be a nonempty string with the same issuer
 DID before `#`. `verifyPresentation` instead binds the proof to signed `holder`
 and checks every embedded credential.
 
+Presentations made by the Python service are signed with its server `did:key`
+on behalf of the holder, whose `holder` is the agent id. Pass that server DID,
+obtained out of band, as `trustedSigners` to verify them:
+`verifyPresentation(vp, { trustedSigners: [ATTESTIX_SERVER_DID] })`. The proof's
+`verificationMethod` must then name that DID and every credential subject must
+be the holder. Without `trustedSigners` only the holder's own `did:key` can sign.
+
 By default, a present malformed expiry or non-finite `now` fails expiry;
 absent expiry is allowed. `options.now` is milliseconds since epoch for
 credentials and embedded credentials. `checkExpiry: false` intentionally skips
@@ -120,6 +127,15 @@ before relying on a holder authentication result.
 `verifyCredential` receives an object, so it cannot see a key that was repeated
 in the original text: `JSON.parse` keeps the last one. Use only the parsed object
 that was verified, never the raw text, for later decisions.
+
+Large integers: `JSON.parse` rounds an integer above 2^53 - 1
+(`Number.MAX_SAFE_INTEGER`), so a credential that carries one fails signature
+verification here although the other SDKs accept it. Parse such input with
+`parseCanonicalJson`, which keeps the exact value as a `BigInt`. That needs JSON
+source-text access in the runtime (Node 22 has it); where it is missing,
+`parseCanonicalJson` throws instead of rounding. Either way the result fails
+closed, never open. Node 20.19.0 is the lowest supported version (see above);
+older Node versions install with an engine warning and are not supported.
 
 ### Verify a delegation chain
 

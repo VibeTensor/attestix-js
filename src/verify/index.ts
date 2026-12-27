@@ -11,6 +11,7 @@
 export {
 	canonicalize,
 	canonicalizeToString,
+	parseCanonicalJson,
 	JcsUnsupportedValueError,
 	type JsonValue,
 } from './jcs.js';

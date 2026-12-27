@@ -5,6 +5,21 @@ All notable changes to the `attestix` npm package are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.1] - Unreleased
+
+### Fixed
+
+- `verifyPresentation` verifies presentations made by the Python package when
+  the caller passes the Attestix server DID as `trustedSigners`. The proof's
+  `verificationMethod` must then name that DID and every credential subject
+  must be the holder. Without the option nothing changes: only the holder's
+  own `did:key` can sign.
+- Export `parseCanonicalJson`, which keeps integers above 2^53 - 1 exact.
+
+### Documentation
+
+- README: the large-integer limit of `JSON.parse` and the Node 20.19.0 minimum.
+
 ## [0.5.0] - 2026-12-27
 
 ### Security

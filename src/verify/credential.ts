@@ -34,6 +34,15 @@ export interface VerifyCredentialOptions {
 	now?: number;
 	/** If false, skip the expirationDate check. Default true. */
 	checkExpiry?: boolean;
+	/**
+	 * Presentations only: DIDs trusted to sign a presentation on behalf of its
+	 * holder. The Python service signs with its server did:key and sets
+	 * `holder` to the agent id, so pass that server DID here to accept its
+	 * presentations. Then `proof.verificationMethod` must name one of these
+	 * DIDs and every credential subject must be the holder. Default: none, and
+	 * only the holder's own did:key can sign.
+	 */
+	trustedSigners?: string[];
 }
 
 type JsonObject = { [key: string]: JsonValue };
@@ -200,6 +209,7 @@ export function verifyPresentation(
 
 	// VP proof: signed payload excludes only `proof`.
 	let vpSignatureValid = false;
+	let signer: string | undefined;
 	const proof = presentation.proof;
 	if (isObject(proof) && typeof proof.proofValue === 'string') {
 		const vm =
@@ -210,13 +220,16 @@ export function verifyPresentation(
 			if (Object.prototype.hasOwnProperty.call(proof, 'verificationMethod') && !vm) {
 				throw new Error('Invalid verification method');
 			}
-			if (!holder || (vm && didFromVerificationMethod(vm) !== holder)) {
+			// The holder signs for itself, or a signer the caller trusts signs on
+			// its behalf. The unsigned verificationMethod alone never picks a key.
+			signer = vm ? didFromVerificationMethod(vm) : holder;
+			if (!holder || (signer !== holder && !(options.trustedSigners ?? []).includes(signer!))) {
 				throw new Error('Verification method does not match holder');
 			}
 			const payload = stripFields(presentation, ['proof']);
 			const message = canonicalize(payload);
 			const sig = base64urlDecode(proof.proofValue);
-			const pub = didKeyToPublicKey(holder);
+			const pub = didKeyToPublicKey(signer!);
 			vpSignatureValid = verifyEd25519(sig, message, pub);
 		} catch {
 			vpSignatureValid = false;
@@ -230,7 +243,10 @@ export function verifyPresentation(
 
 	// Nothing to check is not a pass.
 	const credsValid = creds.length > 0 && credentialResults.every((r) => r.valid);
-	const valid = vpSignatureValid && credsValid;
+	// A signer acting for the holder may only present the holder's credentials.
+	const subjectsMatch =
+		signer === holder || credentialResults.every((r) => r.subject === holder);
+	const valid = vpSignatureValid && credsValid && subjectsMatch;
 
 	const result: VerifyPresentationResult = {
 		valid,
@@ -244,7 +260,9 @@ export function verifyPresentation(
 			? 'Invalid presentation signature'
 			: creds.length === 0
 				? 'Presentation contains no credentials'
-				: 'One or more embedded credentials failed verification';
+				: !credsValid
+					? 'One or more embedded credentials failed verification'
+					: 'Credential subject does not match holder';
 	}
 	return result;
 }

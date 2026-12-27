@@ -5,6 +5,7 @@ export { AttestixClient } from './client.js';
 export {
 	canonicalize,
 	canonicalizeToString,
+	parseCanonicalJson,
 	JcsUnsupportedValueError,
 	base64urlDecode,
 	publicKeyToDidKey,
