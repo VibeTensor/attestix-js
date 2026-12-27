@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { canonicalize } from '../src/verify/jcs.js';
 import { didKeyToPublicKey } from '../src/verify/didkey.js';
-import { verifyCredential } from '../src/verify/credential.js';
+import { verifyCredential, verifyPresentation } from '../src/verify/credential.js';
 import { decodeDelegationUnsafe, verifyDelegationChain } from '../src/verify/delegation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -14,7 +14,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  *
  * This is the SAME vectors.json that the Go / Rust / Java / R ports consume -
  * copied verbatim from the foundation repo at
- * `VibeTensor/attestix:spec/verify/v1/vectors.json` (attestix 0.4.0). Every port
+ * `VibeTensor/attestix:spec/verify/v1/vectors.json` (attestix 0.5.2). Every port
  * MUST reproduce the `expected` values byte-for-byte; running them here keeps the
  * npm verifier on the exact same conformance suite as the other engines.
  */
@@ -40,8 +40,8 @@ function toHex(bytes: Uint8Array): string {
 }
 
 describe(`shared verifier conformance vectors (attestix ${suite.attestix_version})`, () => {
-	it('loads the 0.4.0 conformance suite', () => {
-		expect(suite.attestix_version).toBe('0.4.0');
+	it('loads the 0.5.2 conformance suite', () => {
+		expect(suite.attestix_version).toBe('0.5.2');
 		expect(suite.vectors.length).toBe(suite.vector_count);
 	});
 
@@ -105,6 +105,14 @@ describe(`shared verifier conformance vectors (attestix ${suite.attestix_version
 					const isSubset = childAtt.every((c) => parentAtt.includes(c));
 					expect(isSubset).toBe(v.expected.attenuation_is_subset);
 					expect(result.valid).toBe(v.expected.verify);
+					break;
+				}
+
+				case 'verify_presentation': {
+					const vp = v.input.presentation;
+					const trustedSigners = v.input.trusted_signers as string[];
+					expect(verifyPresentation(vp, { trustedSigners }).valid).toBe(v.expected.valid);
+					expect(verifyPresentation(vp).valid).toBe(v.expected.valid_without_trusted_signers);
 					break;
 				}
 

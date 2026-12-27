@@ -60,6 +60,7 @@ describe('chain vectors shared with the other SDKs', () => {
 
 	it.each(doc.malformed)('$name', ({ chain, valid }) => {
 		expect(verifyDelegationChain(chain.at(-1), options).valid).toBe(valid);
+		expect(verifyDelegationChain([...chain].reverse(), options).valid).toBe(valid);
 	});
 });
 
