@@ -28,6 +28,13 @@ describe('readiness verifier boundaries', () => {
  });
  it('accepts the holder signature', () => expect(verifyPresentation(signed('presentation')).valid).toBe(true));
  it('rejects a signature impersonating a different holder', () => expect(verifyPresentation(signed('presentation', true)).valid).toBe(false));
+ it('with trustedSigners set, rejects a holder self-signature unless the holder is listed', () => {
+  const presentation = signed('presentation');
+  const other = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+  expect(verifyPresentation(presentation, {trustedSigners:[other]}).valid).toBe(false);
+  expect(verifyPresentation(presentation, {trustedSigners:[]}).valid).toBe(false);
+  expect(verifyPresentation(presentation, {trustedSigners:[other, presentation.holder as string]}).valid).toBe(true);
+ });
  it.each([null,false,123,'','invalid-date'])('rejects malformed expiry %s', (expiry) => expect(verifyCredential(signed('credential',false,expiry)).valid).toBe(false));
  it('rejects an invalid verification time', () => expect(verifyCredential(signed('credential',false,'2030-01-01T00:00:00Z'),{now:NaN}).valid).toBe(false));
  it('rejects normalized key collisions', () => expect(() => canonicalize({'\u00e9':1,'e\u0301':2})).toThrow());
