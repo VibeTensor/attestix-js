@@ -2,7 +2,7 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { verifyCredential, verifyPresentation } from '../src/verify/credential.js';
 import { publicKeyToDidKey } from '../src/verify/didkey.js';
-import { canonicalize, canonicalizeToString, parseCanonicalJson, type JsonValue } from '../src/verify/jcs.js';
+import { canonicalize, canonicalizeToString, JcsUnsupportedValueError, parseCanonicalJson, type JsonValue } from '../src/verify/jcs.js';
 
 function signed(kind: 'credential' | 'presentation', impersonate = false, expiry?: JsonValue) {
  const attacker = generateKeyPairSync('ed25519');
@@ -33,20 +33,19 @@ describe('readiness verifier boundaries', () => {
  it('rejects normalized key collisions', () => expect(() => canonicalize({'\u00e9':1,'e\u0301':2})).toThrow());
  it('sorts normalized object keys', () => expect(canonicalizeToString({'\u212b':1,Z:2})).toBe('{"Z":2,"\u00c5":1}'));
  it('rejects unsafe rounded integers', () => expect(() => canonicalize(Number.MAX_SAFE_INTEGER+1)).toThrow());
- it('preserves parsed integer precision when source access is available', () => {
-  let sourceAvailable = false;
-  JSON.parse('1', (_key, value, context?: {source?: string}) => {
-   sourceAvailable = typeof context?.source === 'string';
-   return value;
-  });
-  if (sourceAvailable) expect(canonicalizeToString(parseCanonicalJson('9007199254740993'))).toBe('9007199254740993');
-  else expect(() => parseCanonicalJson('9007199254740993')).toThrow('source unavailable');
- });
- it('rejects precision loss on engines without integer source access', () => {
+ it('preserves parsed integer precision', () =>
+  expect(canonicalizeToString(parseCanonicalJson('9007199254740993'))).toBe('9007199254740993'));
+ // Node 20 (V8 11.3) passes no reviver context; simulate it on newer runtimes.
+ it('preserves integer precision on engines without integer source access', () => {
   const original = JSON.parse;
   const spy = vi.spyOn(JSON, 'parse').mockImplementation((text, reviver) =>
    original(text, reviver ? (key, value) => reviver(key, value) : undefined));
-  try { expect(() => parseCanonicalJson('9007199254740993')).toThrow('source unavailable'); }
-  finally { spy.mockRestore(); }
+  try {
+   const text = '{"a":[-18446744073709551617,9007199254740993,1],"s":"9007199254740993","t":"x\\"9007199254740993"}';
+   expect(canonicalizeToString(parseCanonicalJson(text)))
+    .toBe('{"a":[-18446744073709551617,9007199254740993,1],"s":"9007199254740993","t":"x\\"9007199254740993"}');
+   expect(() => parseCanonicalJson('1e20')).toThrow(JcsUnsupportedValueError);
+   expect(() => parseCanonicalJson('[1')).toThrow(SyntaxError);
+  } finally { spy.mockRestore(); }
  });
 });

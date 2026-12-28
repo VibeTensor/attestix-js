@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { canonicalize } from '../src/verify/jcs.js';
+import { canonicalize, parseCanonicalJson } from '../src/verify/jcs.js';
 import { didKeyToPublicKey } from '../src/verify/didkey.js';
 import { verifyCredential, verifyPresentation } from '../src/verify/credential.js';
 import { decodeDelegationUnsafe, verifyDelegationChain } from '../src/verify/delegation.js';
@@ -28,10 +28,11 @@ interface Vector {
 	now_reference?: string;
 }
 
-const suite: { attestix_version: string; vector_count: number; vectors: Vector[] } =
-	JSON.parse(
-		readFileSync(join(__dirname, 'vectors', 'conformance', 'vectors.json'), 'utf-8'),
-	);
+// parseCanonicalJson, as a caller would, so canon-001's big_int (2^53 + 1)
+// stays exact on every supported Node version.
+const suite = parseCanonicalJson(
+	readFileSync(join(__dirname, 'vectors', 'conformance', 'vectors.json'), 'utf-8'),
+) as unknown as { attestix_version: string; vector_count: number; vectors: Vector[] };
 
 function toHex(bytes: Uint8Array): string {
 	return Array.from(bytes)
@@ -49,17 +50,8 @@ describe(`shared verifier conformance vectors (attestix ${suite.attestix_version
 		it(`${v.id} (${v.kind})`, () => {
 			switch (v.kind) {
 				case 'canonicalize': {
-					// The shared vector includes `big_int: 9007199254740993` (2^53 + 1),
-					// which a JS `number` (IEEE-754 double) cannot represent: a plain
-					// `JSON.parse` rounds it to 2^53. The canonicalizer now accepts
-					// BigInt and serializes it exactly, so we preserve the field as a
-					// BigInt (as `parseCanonicalJson` would from raw JSON text) and
-					// require a byte-exact match against the full reference hex.
-					const input = { ...(v.input as Record<string, unknown>) };
-					if (typeof input.big_int !== 'undefined') {
-						input.big_int = BigInt('9007199254740993');
-					}
-					const got = canonicalize(input as never);
+					// big_int arrives as a BigInt from parseCanonicalJson.
+					const got = canonicalize(v.input as never);
 					expect(toHex(got)).toBe(v.canonical_bytes_hex as string);
 					break;
 				}
