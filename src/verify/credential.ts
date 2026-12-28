@@ -41,12 +41,13 @@ export interface VerifyCredentialOptions {
 	/** If false, skip the expirationDate check. Default true. */
 	checkExpiry?: boolean;
 	/**
-	 * Presentations only: DIDs trusted to sign a presentation on behalf of its
-	 * holder. The Python service signs with its server did:key and sets
-	 * `holder` to the agent id, so pass that server DID here to accept its
-	 * presentations. Then `proof.verificationMethod` must name one of these
-	 * DIDs and every credential subject must be the holder. Default: none, and
-	 * only the holder's own did:key can sign.
+	 * Presentations only: the DIDs allowed to sign a presentation. The Python
+	 * service signs with its server did:key and sets `holder` to the agent id,
+	 * so pass that server DID here to accept its presentations. When set, the
+	 * signer must be one of these DIDs (list the holder too to also accept
+	 * holder self-signatures), and a signer other than the holder may present
+	 * only credentials whose subject is the holder. Default: unset, and only the
+	 * holder's own did:key can sign.
 	 */
 	trustedSigners?: string[];
 }
@@ -245,10 +246,12 @@ export function verifyPresentation(
 			if (Object.prototype.hasOwnProperty.call(proof, 'verificationMethod') && !vm) {
 				throw new Error('Invalid verification method');
 			}
-			// The holder signs for itself, or a signer the caller trusts signs on
-			// its behalf. The unsigned verificationMethod alone never picks a key.
+			// Without trustedSigners the holder signs for itself; with it, only a
+			// listed signer may sign. The unsigned verificationMethod alone never
+			// picks a key.
 			signer = vm ? didFromVerificationMethod(vm) : holder;
-			if (!holder || (signer !== holder && !(options.trustedSigners ?? []).includes(signer!))) {
+			const trusted = options.trustedSigners;
+			if (!holder || (Array.isArray(trusted) ? !trusted.includes(signer!) : signer !== holder)) {
 				throw new Error('Verification method does not match holder');
 			}
 			const payload = stripFields(presentation, ['proof']);

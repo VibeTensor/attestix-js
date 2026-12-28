@@ -75,8 +75,18 @@ check. Embedded presentation credentials are checked the same way.
 
 ## Presentation proofs
 
-The signed VP excludes only top-level `proof`; its key comes from signed
-`holder`, and present method metadata must identify that holder. Every embedded
+The signed VP excludes only top-level `proof`. Without `trustedSigners` its key
+comes from signed `holder`, and present method metadata must identify that
+holder.
+
+`trustedSigners` (array of did:key DIDs) changes who may sign. The Python
+service signs presentations with its server did:key and sets `holder` to the
+agent id; pass that server DID, obtained out of band, to verify them. When the
+option is set, the signer named by `proof.verificationMethod` (or the holder if
+absent) must be in the list, otherwise the signature check fails; a holder
+self-signature passes only if the holder DID is listed. An empty list accepts no
+signer. When the signer is not the holder, every embedded credential subject
+must be the holder. Every embedded
 credential is verified with the credential options. The result requires the
 holder signature and all included credential results.
 

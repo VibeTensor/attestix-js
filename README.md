@@ -107,7 +107,9 @@ on behalf of the holder, whose `holder` is the agent id. Pass that server DID,
 obtained out of band, as `trustedSigners` to verify them:
 `verifyPresentation(vp, { trustedSigners: [ATTESTIX_SERVER_DID] })`. The proof's
 `verificationMethod` must then name that DID and every credential subject must
-be the holder. Without `trustedSigners` only the holder's own `did:key` can sign.
+be the holder. With `trustedSigners` set, only a listed DID can sign: a holder
+self-signature passes only if the holder is listed too. Without `trustedSigners`
+only the holder's own `did:key` can sign.
 
 By default, a present malformed expiry or non-finite `now` fails expiry;
 absent expiry is allowed. `options.now` is milliseconds since epoch for

@@ -12,8 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `verifyPresentation` verifies presentations made by the Python package when
   the caller passes the Attestix server DID as `trustedSigners`. The proof's
   `verificationMethod` must then name that DID and every credential subject
-  must be the holder. Without the option nothing changes: only the holder's
-  own `did:key` can sign.
+  must be the holder. With the option set, only a listed DID can sign; a
+  holder self-signature passes only if the holder is listed. Without the
+  option nothing changes: only the holder's own `did:key` can sign.
 - Export `parseCanonicalJson`, which keeps integers above 2^53 - 1 exact. It
   no longer needs JSON.parse reviver source text, so it also works on Node 20
   (V8 11.3), where it used to throw and the canon-001 conformance vector failed.
@@ -27,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 
+- SPEC: document `trustedSigners` for presentations.
 - README: the large-integer limit of `JSON.parse` and the Node 20.19.0 minimum.
 
 ## [0.5.0] - 2026-12-27
