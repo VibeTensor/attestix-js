@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   must be the holder. Without the option nothing changes: only the holder's
   own `did:key` can sign.
 - Export `parseCanonicalJson`, which keeps integers above 2^53 - 1 exact.
+- `verifyCredential` and `verifyPresentation` reject a credential whose
+  `issuanceDate` or `validFrom` is more than 60 s ahead of `now` (new
+  `checks.not_before`). Before, such a credential was accepted.
+- `verifyDelegationChain` accepts an `nbf` up to 60 s ahead of `now`
+  (`CLOCK_TOLERANCE_SECONDS`), so small clock drift no longer rejects fresh
+  tokens. `exp` keeps no tolerance; an explicit `clockToleranceSeconds` still
+  applies to both.
 
 ### Documentation
 

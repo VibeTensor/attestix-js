@@ -19,6 +19,7 @@ export {
 	verifyPresentation,
 	verifyDelegationChain,
 	decodeDelegationUnsafe,
+	CLOCK_TOLERANCE_SECONDS,
 } from './verify/index.js';
 
 export type {

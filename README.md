@@ -93,7 +93,7 @@ if (result.valid) {
 }
 
 // Per-check detail:
-// result.checks = { structure_valid, signature_valid, not_expired, not_revoked }
+// result.checks = { structure_valid, signature_valid, not_expired, not_before, not_revoked }
 ```
 
 `verifyCredential` signs everything except top-level `proof` and
@@ -112,8 +112,11 @@ be the holder. Without `trustedSigners` only the holder's own `did:key` can sign
 By default, a present malformed expiry or non-finite `now` fails expiry;
 absent expiry is allowed. `options.now` is milliseconds since epoch for
 credentials and embedded credentials. `checkExpiry: false` intentionally skips
-that check. A valid credential requires structure, signature, expiry, and
-embedded revocation checks. Offline status is only the embedded boolean
+that check. issuanceDate and validFrom, where present, may be at most
+`CLOCK_TOLERANCE_SECONDS` (60) seconds ahead of `now`; a later one fails
+`not_before` with reason `Credential is not yet valid (issuanceDate)` (or
+`validFrom`). A valid credential requires structure, signature, expiry,
+not-before, and embedded revocation checks. Offline status is only the embedded boolean
 `credentialStatus.revoked`; it does not establish live revocation state.
 
 Invalid proof/key/canonicalization input returns a negative signature result.
@@ -158,7 +161,9 @@ if (result.valid && result.links[0].audience === presentingAgentId) {
 ```
 
 Verification walks `prf` and checks each EdDSA signature against
-`trustedIssuers`, numeric `exp` and `nbf`, repeated-`jti` cycles, that each
+`trustedIssuers`, numeric `exp` and `nbf` (an `nbf` up to 60 s ahead of `now`,
+`CLOCK_TOLERANCE_SECONDS`, is accepted; `exp` has no tolerance unless
+`clockToleranceSeconds` is set), repeated-`jti` cycles, that each
 delegator is the audience of its parent, and capability attenuation.
 `options.now` uses Unix seconds here, unlike credential verification.
 

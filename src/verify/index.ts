@@ -41,6 +41,7 @@ export {
 export {
 	verifyDelegationChain,
 	decodeDelegationUnsafe,
+	CLOCK_TOLERANCE_SECONDS,
 	type DelegationClaims,
 	type DelegationLinkResult,
 	type VerifyDelegationResult,

@@ -10,12 +10,18 @@ import { canonicalize, type JsonValue } from './jcs.js';
 import { base64urlDecode } from './base64url.js';
 import { didKeyToPublicKey, didFromVerificationMethod } from './didkey.js';
 import { verifyEd25519 } from './ed25519.js';
+import { CLOCK_TOLERANCE_SECONDS } from './delegation.js';
 
 /** Per-check booleans mirroring the Python verifier's `checks` object. */
 export interface CredentialChecks {
 	structure_valid: boolean;
 	signature_valid: boolean;
 	not_expired: boolean;
+	/**
+	 * issuanceDate and validFrom, where present, are no more than
+	 * CLOCK_TOLERANCE_SECONDS after "now".
+	 */
+	not_before: boolean;
 	/** Revocation cannot be confirmed offline; true unless embedded status says revoked. */
 	not_revoked: boolean;
 }
@@ -74,6 +80,7 @@ export function verifyCredential(
 		structure_valid: false,
 		signature_valid: false,
 		not_expired: false,
+		not_before: false,
 		not_revoked: true,
 	};
 
@@ -94,16 +101,31 @@ export function verifyCredential(
 		checks.not_revoked = false;
 	}
 
+	const now = options.now ?? Date.now();
+
 	// Expiry.
 	const checkExpiry = options.checkExpiry !== false;
 	const expStr = credential.expirationDate;
 	if (checkExpiry && Object.prototype.hasOwnProperty.call(credential, 'expirationDate')) {
 		const exp = typeof expStr === 'string' ? Date.parse(expStr) : NaN;
-		const now = options.now ?? Date.now();
 		checks.not_expired = Number.isFinite(exp) && Number.isFinite(now) && now < exp;
 	} else {
 		checks.not_expired = true;
 	}
+
+	// Not before: the same rule as a delegation nbf. A missing date passes; a
+	// present one that does not parse fails, like expirationDate.
+	let notBeforeField: string | undefined;
+	for (const field of ['issuanceDate', 'validFrom']) {
+		if (!Object.prototype.hasOwnProperty.call(credential, field)) continue;
+		const raw = credential[field];
+		const t = typeof raw === 'string' ? Date.parse(raw) : NaN;
+		if (!(Number.isFinite(t) && Number.isFinite(now) && t <= now + CLOCK_TOLERANCE_SECONDS * 1000)) {
+			notBeforeField = field;
+			break;
+		}
+	}
+	checks.not_before = notBeforeField === undefined;
 
 	// Signature.
 	const proof = credential.proof;
@@ -147,6 +169,7 @@ export function verifyCredential(
 		checks.structure_valid &&
 		checks.signature_valid &&
 		checks.not_expired &&
+		checks.not_before &&
 		checks.not_revoked;
 
 	const result: VerifyCredentialResult = {
@@ -161,7 +184,9 @@ export function verifyCredential(
 			? 'Invalid signature'
 			: !checks.not_expired
 				? 'Credential expired'
-				: !checks.not_revoked
+				: !checks.not_before
+					? `Credential is not yet valid (${notBeforeField})`
+					: !checks.not_revoked
 					? 'Credential revoked'
 					: 'Verification failed';
 	}

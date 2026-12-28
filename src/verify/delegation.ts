@@ -54,6 +54,13 @@ export interface VerifyDelegationResult {
 	capabilities: string[];
 }
 
+/**
+ * Seconds a not-before time (`nbf`, a credential's issuanceDate / validFrom) may
+ * lie ahead of the verifier clock, so modest clock drift does not reject fresh
+ * tokens. `exp` / `expirationDate` get no tolerance.
+ */
+export const CLOCK_TOLERANCE_SECONDS = 60;
+
 export interface VerifyDelegationOptions {
 	/**
 	 * did:key(s) of the Attestix server(s) you trust, obtained out of band.
@@ -62,7 +69,10 @@ export interface VerifyDelegationOptions {
 	trustedIssuers: string[];
 	/** Override "now" in unix seconds. Defaults to current time. */
 	now?: number;
-	/** Clock skew tolerance in seconds for exp/nbf. Default 0. */
+	/**
+	 * Clock skew tolerance in seconds for exp (default 0) and nbf (default
+	 * CLOCK_TOLERANCE_SECONDS).
+	 */
 	clockToleranceSeconds?: number;
 }
 
@@ -157,7 +167,7 @@ export function verifyDelegationChain(
 	options: VerifyDelegationOptions,
 ): VerifyDelegationResult {
 	const now = options?.now ?? Math.floor(Date.now() / 1000);
-	const tol = options?.clockToleranceSeconds ?? 0;
+	const tol = options?.clockToleranceSeconds;
 	const links: DelegationLinkResult[] = [];
 
 	const fail = (reason: string): VerifyDelegationResult => ({
@@ -208,7 +218,7 @@ interface RecursiveResult {
 function verifyRecursive(
 	token: string,
 	now: number,
-	tol: number,
+	tol: number | undefined,
 	trusted: string[],
 	seen: Set<string>,
 	links: DelegationLinkResult[],
@@ -288,7 +298,7 @@ function verifyRecursive(
 function verifySingle(
 	decoded: DecodedToken,
 	now: number,
-	tol: number,
+	tol: number | undefined,
 ): DelegationLinkResult {
 	const c = decoded.claims;
 	let signatureValid = false;
@@ -303,8 +313,8 @@ function verifySingle(
 		signatureValid = false;
 	}
 
-	const expired = typeof c.exp === 'number' ? c.exp + tol < now : false;
-	const notYetValid = typeof c.nbf === 'number' ? c.nbf - tol > now : false;
+	const expired = typeof c.exp === 'number' ? c.exp + (tol ?? 0) < now : false;
+	const notYetValid = typeof c.nbf === 'number' ? c.nbf - (tol ?? CLOCK_TOLERANCE_SECONDS) > now : false;
 
 	const link: DelegationLinkResult = {
 		issuer: c.iss,

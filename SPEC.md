@@ -57,7 +57,7 @@ The decoder accepts padded/unpadded base64url and both standard/url-safe
 alphabets; Attestix VC wire proofs use padded base64url.
 
 `verifyCredential` returns structured checks and `valid`. The verdict requires
-structure, signature, expiry, and embedded status. Structure requires a type
+structure, signature, expiry, not-before, and embedded status. Structure requires a type
 array containing VerifiableCredential; this is not complete schema validation.
 
 Absent expirationDate passes expiry. A present malformed date fails it. A valid
@@ -65,6 +65,12 @@ expiry requires `now < expiry`, with `now` in milliseconds since epoch;
 non-finite `now` fails when checking a present expiry. `checkExpiry: false`
 intentionally disables this check. A local revoked boolean fails status; absent
 status does not establish current revocation state. There is no live status lookup.
+
+Not-before: issuanceDate and validFrom, each where present, must be no more than
+`CLOCK_TOLERANCE_SECONDS` (60) seconds after `now`; otherwise `not_before` is
+false and the reason is `Credential is not yet valid (<field>)`. An absent date
+passes; a present malformed one fails. `checkExpiry: false` does not skip this
+check. Embedded presentation credentials are checked the same way.
 
 ## Presentation proofs
 
@@ -92,7 +98,9 @@ its `prf`, and the leaf is then verified in the same way.
 
 Delegation time options are Unix seconds. Numeric exp is considered expired
 when `exp + tolerance < now`; numeric nbf is not yet valid when
-`nbf - tolerance > now`. A missing exp does not expire. A token is refused when
+`nbf - tolerance > now`. `clockToleranceSeconds` defaults to 0 for exp and to
+`CLOCK_TOLERANCE_SECONDS` (60) for nbf, so a token is rejected only when its nbf
+is more than 60 s ahead of the verifier clock. A missing exp does not expire. A token is refused when
 its header or payload repeats a key or nests more than 127 levels deep, when exp, nbf or iat is not a finite number,
 when iss, aud, sub, delegator or jti is not a string, or when att or prf is not a
 list of strings. No iat, audience, or live-revocation policy is enforced. Apply required
