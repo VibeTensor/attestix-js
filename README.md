@@ -134,10 +134,10 @@ that was verified, never the raw text, for later decisions.
 Large integers: `JSON.parse` rounds an integer above 2^53 - 1
 (`Number.MAX_SAFE_INTEGER`), so a credential that carries one fails signature
 verification here although the other SDKs accept it. Parse such input with
-`parseCanonicalJson`, which keeps the exact value as a `BigInt`. That needs JSON
-source-text access in the runtime (Node 22 has it); where it is missing,
-`parseCanonicalJson` throws instead of rounding. Either way the result fails
-closed, never open. Node 20.19.0 is the lowest supported version (see above);
+`parseCanonicalJson`, which keeps the exact value as a `BigInt` on every
+supported Node version (it does not rely on JSON source-text access, which Node
+20 lacks). A number it cannot keep exact, such as `1e20`, throws instead of
+rounding, so the result fails closed, never open. Node 20.19.0 is the lowest supported version (see above);
 older Node versions install with an engine warning and are not supported.
 
 ### Verify a delegation chain

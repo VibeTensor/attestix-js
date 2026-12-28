@@ -14,7 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `verificationMethod` must then name that DID and every credential subject
   must be the holder. Without the option nothing changes: only the holder's
   own `did:key` can sign.
-- Export `parseCanonicalJson`, which keeps integers above 2^53 - 1 exact.
+- Export `parseCanonicalJson`, which keeps integers above 2^53 - 1 exact. It
+  no longer needs JSON.parse reviver source text, so it also works on Node 20
+  (V8 11.3), where it used to throw and the canon-001 conformance vector failed.
 - `verifyCredential` and `verifyPresentation` reject a credential whose
   `issuanceDate` or `validFrom` is more than 60 s ahead of `now` (new
   `checks.not_before`). Before, such a credential was accepted.

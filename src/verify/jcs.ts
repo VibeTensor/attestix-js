@@ -46,33 +46,52 @@ export type JsonValue =
  * canonicalizer ever sees them, which would diverge from the Python/Go/Rust
  * ports. Use this to parse any payload that may carry large integer fields.
  *
- * Requires reviver source access (Node >= 21 / modern engines). Where that is
- * unavailable it rejects oversized integers rather than silently rounding them.
+ * Works on every supported runtime: it does not need JSON.parse reviver source
+ * text (absent on Node 20, V8 11.3). An unsafe number that is not a plain
+ * integer literal (`1e20`, `9007199254740993.0`) still throws rather than
+ * rounding.
  */
 export function parseCanonicalJson(text: string): JsonValue {
-	return JSON.parse(
-		text,
-		function (
-			_key: string,
-			value: unknown,
-			context?: { source?: string },
-		): unknown {
-			if (
-				typeof value === 'number' &&
-				Number.isInteger(value) &&
-				!Number.isSafeInteger(value) &&
-				context &&
-				typeof context.source === 'string' &&
-				/^-?\d+$/.test(context.source)
-			) {
-				return BigInt(context.source);
-			}
-			if (typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value)) {
-				throw new JcsUnsupportedValueError('Integer source unavailable; cannot preserve precision');
-			}
-			return value;
-		},
-	) as JsonValue;
+	let unsafe = false;
+	const plain = JSON.parse(text, (_key, value: unknown) => {
+		if (isUnsafeInteger(value)) unsafe = true;
+		return value;
+	}) as JsonValue;
+	if (!unsafe) return plain;
+
+	// The text is valid JSON here, so this tokenizer runs in linear time. Each
+	// unsafe integer literal outside a string becomes a string tagged with a
+	// per-call random value, and only strings with that tag become BigInt
+	// again; JSON.parse still does all other parsing.
+	const tag = `\u0000bigint:${randomTag()}:`;
+	const rewritten = text.replace(JSON_TOKEN, (token) =>
+		INTEGER_LITERAL.test(token) && !Number.isSafeInteger(Number(token))
+			? JSON.stringify(tag + token)
+			: token,
+	);
+	return JSON.parse(rewritten, (_key, value: unknown) => {
+		if (typeof value === 'string' && value.startsWith(tag)) {
+			return BigInt(value.slice(tag.length));
+		}
+		if (isUnsafeInteger(value)) {
+			throw new JcsUnsupportedValueError('Unsafe number is not an integer literal; cannot preserve precision');
+		}
+		return value;
+	}) as JsonValue;
+}
+
+/** A string token, or a JSON number token. */
+const JSON_TOKEN = /"(?:[^"\\]|\\.)*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/g;
+const INTEGER_LITERAL = /^-?(?:0|[1-9]\d*)$/;
+
+function isUnsafeInteger(value: unknown): boolean {
+	return typeof value === 'number' && Number.isInteger(value) && !Number.isSafeInteger(value);
+}
+
+function randomTag(): string {
+	const bytes = new Uint8Array(16);
+	globalThis.crypto.getRandomValues(bytes);
+	return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /**

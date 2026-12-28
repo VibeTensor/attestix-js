@@ -35,12 +35,13 @@ the same serialization as a string. Unsupported values throw
 `JcsUnsupportedValueError`. Do not treat canonicalization errors as success.
 
 Precision must be preserved before canonicalization. Ordinary `JSON.parse`
-can already round integer tokens beyond Number.MAX_SAFE_INTEGER. The internal
-`parseCanonicalJson` helper in [src/verify/jcs.ts](src/verify/jcs.ts) uses parser
-source context to preserve such tokens as bigint when the runtime provides it;
-without that context it rejects them. It is not exported from the package root.
-For public API use, supply a precision-preserving parsed value containing bigint;
-do not silently round oversized JSON integer tokens.
+can already round integer tokens beyond Number.MAX_SAFE_INTEGER. The exported
+`parseCanonicalJson` helper in [src/verify/jcs.ts](src/verify/jcs.ts) keeps such
+integer literals exact as bigint on every supported runtime; it does not need
+JSON.parse reviver source text, which Node 20 lacks. An unsafe number that is not
+a plain integer literal (for example `1e20`) is rejected. Otherwise supply a
+precision-preserving parsed value containing bigint; do not silently round
+oversized JSON integer tokens.
 
 Collision rejection applies to keys retained in the parsed object. It does not
 promise rejection of identical duplicate raw JSON names before parsing.
