@@ -8,6 +8,8 @@
  * ed25519-pub: bytes 0xED 0x01.
  */
 
+import { ed25519PointProblem } from './ed25519.js';
+
 /** Multicodec prefix for Ed25519 public key (varint 0xed01). */
 export const ED25519_MULTICODEC_PREFIX = new Uint8Array([0xed, 0x01]);
 
@@ -99,7 +101,8 @@ export function publicKeyToDidKey(rawPublicKey: Uint8Array): string {
 /**
  * Extract the raw 32-byte Ed25519 public key from a did:key identifier.
  * Throws if the DID is not a did:key, lacks the 'z' multibase prefix, or does
- * not carry the Ed25519 multicodec prefix (0xED01).
+ * not carry the Ed25519 multicodec prefix (0xED01), and refuses small-order
+ * and non-canonical keys.
  */
 export function didKeyToPublicKey(did: string): Uint8Array {
 	if (!did.startsWith('did:key:z')) {
@@ -119,6 +122,10 @@ export function didKeyToPublicKey(did: string): Uint8Array {
 		throw new Error(
 			`Decoded Ed25519 public key must be 32 bytes, got ${raw.length}`,
 		);
+	}
+	const problem = ed25519PointProblem(raw);
+	if (problem) {
+		throw new Error(`Refused did:key: ${problem}`);
 	}
 	return raw;
 }

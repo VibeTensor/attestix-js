@@ -5,6 +5,12 @@ All notable changes to the `attestix` npm package are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.2] - 2026-12-29
+
+### Security
+
+- Ed25519 verification now follows the strict policy shared by all Attestix SDKs, and `didKeyToPublicKey` refuses small-order and non-canonical keys.
+
 ## [0.5.1] - 2026-12-28
 
 ### Fixed
