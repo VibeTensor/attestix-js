@@ -1,6 +1,6 @@
 {
 	"name": "attestix",
-	"version": "0.5.1",
+	"version": "0.5.2",
 	"description": "TypeScript SDK for Attestix - Attestation Infrastructure for AI Agents. REST client and offline Ed25519 credential and UCAN delegation verifier for the supported Attestix canonical profile.",
 	"type": "module",
 	"main": "dist/index.js",
@@ -63,7 +63,8 @@
 		"node": ">=20.19.0"
 	},
 	"dependencies": {
-		"@noble/curves": "2.5.1"
+		"@noble/curves": "2.5.1",
+		"@noble/hashes": "2.5.1"
 	},
 	"overrides": {
 		"esbuild": ">=0.28.1",
